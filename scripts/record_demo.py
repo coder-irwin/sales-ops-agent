@@ -36,50 +36,54 @@ def main() -> None:
 
         def ask_and_wait(trigger, n):
             trigger()
-            page.wait_for_function(f"document.querySelectorAll('.msg.bot:not(.pending)').length >= {n}")
+            page.wait_for_function(
+                f"document.querySelectorAll('.msg-bot .card:not(.thinking)').length >= {n}")
             page.wait_for_timeout(900)
 
-        # 1) grounded answer with sources
-        ask_and_wait(lambda: page.click("text=Overdue follow-ups"), 1)
+        page.screenshot(path=str(out / "0_start.png"))
+
+        # 1) an answer with its evidence
+        ask_and_wait(lambda: page.click(".suggestion >> text=Overdue follow-ups"), 1)
         page.screenshot(path=str(out / "1_overdue_answer.png"))
-        page.locator(".msg.bot").last.locator(".sources").scroll_into_view_if_needed()
-        page.wait_for_timeout(1500)
-        page.locator(".msg.bot").last.locator(".pbsec summary").first.click()
+        answer = page.locator(".msg-bot").last
+        answer.locator(".verify").scroll_into_view_if_needed()
+        page.wait_for_timeout(1200)
+        answer.locator(".pbsec summary").first.click()
         page.wait_for_timeout(1200)
         page.screenshot(path=str(out / "2_overdue_sources.png"))
 
-        # 2) next step for a selected customer
+        # 2) next steps for a selected customer
         page.select_option("#customer-select", label="Sunvale Produce (C-211)")
         page.wait_for_timeout(600)
         ask_and_wait(lambda: page.click("#next-step-btn"), 2)
         page.wait_for_timeout(1500)
         page.screenshot(path=str(out / "3_next_step.png"))
 
-        # 3) date change proposal -> approval -> resulting record
-        page.fill("#question", "")
+        # 3) date change: proposal, approval, resulting record
         page.type("#question", "Move the follow-up for D-1002 to 2026-12-15", delay=35)
         ask_and_wait(lambda: page.click("#ask-btn"), 3)
-        card = page.locator(".proposal").last
+        card = page.locator(".msg-bot .proposal").last
         card.scroll_into_view_if_needed()
         page.wait_for_timeout(1800)
         page.screenshot(path=str(out / "4_proposal_pending.png"))
-        card.locator("button.approve").click()
-        page.wait_for_selector(".proposal .p-status.approved")
-        page.wait_for_timeout(800)
-        page.locator("#records-table tr.changed").scroll_into_view_if_needed()
+        card.locator(".btn-approve").click()
+        page.wait_for_selector(".msg-bot .proposal-status.approved")
+        page.wait_for_timeout(1000)
+        card.locator(".proposal-result .rid").click()
+        page.wait_for_selector("#detail-facts h3")
         page.wait_for_timeout(1800)
         page.screenshot(path=str(out / "5_approved_record_updated.png"))
 
         # 4) rejection leaves the record unchanged
         page.type("#question", "Reschedule the follow-up for D-1020 to 2026-12-20", delay=35)
         ask_and_wait(lambda: page.click("#ask-btn"), 4)
-        card = page.locator(".proposal").last
+        card = page.locator(".msg-bot .proposal").last
         card.scroll_into_view_if_needed()
         page.wait_for_timeout(1200)
-        card.locator("button.reject").click()
-        page.wait_for_selector(".proposal .p-status.rejected")
+        card.locator(".btn-reject").click()
+        page.wait_for_selector(".msg-bot .proposal-status.rejected")
         page.wait_for_timeout(1000)
-        page.click(".tab[data-tab=audit]")
+        page.click(".tab[data-tab=approvals]")
         page.wait_for_timeout(2200)
         page.screenshot(path=str(out / "6_rejected_and_audit.png"))
 

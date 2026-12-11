@@ -37,8 +37,8 @@ model, a small rule-based router recognises the common question types, calls the
 the model would use, and writes the answer from templates.
 
 Because the wording comes from templates rather than a model, demo answers are clearly marked:
-the header reads *DEMO MODE · simulated model*, there's a banner under it, and each answer has a
-*Simulated (demo)* badge. The numbers, record IDs, playbook text and the approval flow are all
+the header shows a *Demo mode* badge, there's a banner under it, and each answer carries a
+*Simulated* badge and a short note. The numbers, record IDs, playbook text and the approval flow are all
 real.
 
 Demo mode understands:
@@ -78,7 +78,20 @@ When a real model is configured, the header badge turns green and shows the mode
 | What should we do next for Golden Soil Traders? | D-1017's note tries to give the assistant instructions. It is treated as customer data and flagged. |
 | Move the follow-up for D-1002 to 2026-12-15 | A proposal card showing 2026-11-27 → 2026-12-15 with Approve and Reject buttons. |
 
-You can also pick a customer from the dropdown and click **What next?**
+You can also pick a customer from the dropdown and click **Ask what to do next**.
+
+## Using the interface
+
+- **Conversation.** Each answer shows a citation check (confirming that every record ID and
+  playbook section it mentions came from the data tools), followed by the evidence: the records
+  with their values and notes, the cited playbook sections, and the raw tool calls.
+- **Records panel.** A live view of the in-memory data. Filter by open, overdue or changed
+  records, or search by ID, customer or owner.
+- **Record detail.** Click any record ID, in an answer or in the table, to see every field,
+  the notes and their flags. You can also propose a follow-up date change from here. It goes
+  through the same approval step as changes requested in chat.
+- **Approvals.** A log of every proposal and decision, with a count of proposals waiting for
+  approval.
 
 ## Tests
 

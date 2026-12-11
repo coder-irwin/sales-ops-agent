@@ -4,61 +4,117 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Sales Operations AI Agent</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f5f66'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3ESO%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <header>
-    <div>
-      <h1>Sales Operations AI Agent</h1>
-      <div class="sub">Answers backed by <code>sales_records.csv</code> and the sales playbook</div>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">SO</div>
+      <div>
+        <h1>Sales Operations AI Agent</h1>
+        <p class="subtitle">Pipeline questions answered from the sales records and the sales playbook</p>
+      </div>
     </div>
-    <div class="status">
-      <span id="mode-badge" class="badge">…</span>
-      <span class="meta">Reference date <strong id="ref-date">…</strong></span>
-      <span class="meta" id="model-name"></span>
+    <div class="topbar-meta">
+      <span id="mode-badge" class="badge">Loading</span>
+      <span class="meta-item"><span class="meta-label">Reference date</span> <strong id="ref-date">-</strong></span>
+      <span class="meta-item"><span class="meta-label">Records</span> <strong id="record-count">-</strong></span>
+      <button id="new-chat" class="btn btn-ghost" type="button">New conversation</button>
     </div>
   </header>
 
-  <div id="demo-banner" class="demo-banner hidden">
-    Demo mode: model behaviour is <strong>simulated</strong> by fixed rules (no LLM call, no credentials).
-    Figures, record IDs and approvals use the real data tools and backend.
+  <div id="demo-banner" class="demo-banner hidden" role="note">
+    <strong>Demo mode.</strong> Answers are written by a rule-based simulator instead of a language model.
+    Figures, record IDs, playbook citations and approvals come from the real data tools and backend.
   </div>
 
-  <main>
-    <section class="chat">
-      <div class="examples">
-        <span class="label">Try:</span>
-        <button class="chip" data-q="Which open follow-ups are overdue as of 11 December 2026?">Overdue follow-ups</button>
-        <button class="chip" data-q="How is each salesperson performing against their December target?">December target progress</button>
-        <button class="chip" data-q="Move the follow-up for D-1002 to 2026-12-15">Change a follow-up date</button>
-        <span class="customer-pick">
-          <select id="customer-select" aria-label="Select customer"><option value="">Select a customer…</option></select>
-          <button id="next-step-btn" class="chip">What next?</button>
-        </span>
+  <main class="layout">
+    <section class="chat" aria-label="Conversation">
+      <div id="messages" class="messages" aria-live="polite">
+        <div id="welcome" class="welcome">
+          <h2>Ask about follow-ups, targets and next steps</h2>
+          <p class="welcome-lead">Every answer is built from the data, and you can check it.</p>
+          <ul class="principles">
+            <li><span class="principle-title">Calculated in code</span>Overdue lists and target progress follow the data dictionary rules exactly.</li>
+            <li><span class="principle-title">Evidence on every answer</span>Facts cite record IDs and values; advice cites playbook sections.</li>
+            <li><span class="principle-title">Changes need your approval</span>Follow-up dates are only proposed. Nothing is saved until you approve.</li>
+          </ul>
+          <div class="suggestions">
+            <button class="suggestion" type="button" data-q="Which open follow-ups are overdue as of 11 December 2026?">
+              <span class="suggestion-title">Overdue follow-ups</span>
+              <span class="suggestion-text">Which open follow-ups are overdue as of 11 December 2026?</span>
+            </button>
+            <button class="suggestion" type="button" data-q="How is each salesperson performing against their December target?">
+              <span class="suggestion-title">Target progress</span>
+              <span class="suggestion-text">How is each salesperson performing against their December target?</span>
+            </button>
+            <button class="suggestion" type="button" data-q="What should we do next for Sunvale Produce (C-211), and why?">
+              <span class="suggestion-title">Next steps for a customer</span>
+              <span class="suggestion-text">What should we do next for Sunvale Produce, and why?</span>
+            </button>
+            <button class="suggestion" type="button" data-q="Move the follow-up for D-1002 to 2026-12-15">
+              <span class="suggestion-title">Change a follow-up date</span>
+              <span class="suggestion-text">Move the follow-up for D-1002 to 2026-12-15</span>
+            </button>
+          </div>
+        </div>
       </div>
 
-      <div id="messages" class="messages" aria-live="polite"></div>
-
-      <form id="ask-form" class="ask">
-        <textarea id="question" rows="2" placeholder="Ask about the sales records, e.g. 'Which follow-ups are overdue as of 2026-12-05?'" required></textarea>
-        <button type="submit" id="ask-btn">Ask</button>
+      <form id="ask-form" class="composer">
+        <div class="composer-tools">
+          <label class="visually-hidden" for="customer-select">Customer</label>
+          <select id="customer-select">
+            <option value="">Choose a customer for next-step advice</option>
+          </select>
+          <button id="next-step-btn" class="btn btn-secondary" type="button" disabled>Ask what to do next</button>
+        </div>
+        <div class="composer-row">
+          <label class="visually-hidden" for="question">Question</label>
+          <textarea id="question" rows="2" maxlength="2000"
+            placeholder="Ask a question, e.g. Which follow-ups are overdue as of 2026-12-05?"></textarea>
+          <button type="submit" id="ask-btn" class="btn btn-primary">Ask</button>
+        </div>
+        <p class="composer-hint">Press Enter to send, Shift+Enter for a new line. Click any record ID to open the record.</p>
       </form>
     </section>
 
-    <aside class="side">
-      <div class="tabs">
-        <button class="tab active" data-tab="records">Records</button>
-        <button class="tab" data-tab="audit">Approvals log</button>
-      </div>
+    <aside class="panel" aria-label="Records and approvals">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" role="tab" data-tab="records" type="button">Records</button>
+        <button class="tab" role="tab" data-tab="detail" type="button" id="detail-tab" disabled>Record</button>
+        <button class="tab" role="tab" data-tab="approvals" type="button">Approvals <span id="pending-count" class="count hidden">0</span></button>
+      </nav>
+
       <div id="tab-records" class="tab-body">
-        <div class="side-actions">
-          <span class="hint">Live view of the in-memory data. Changed rows are highlighted.</span>
-          <button id="reset-btn" class="link" title="Reload the CSV and discard approved changes">Reset data</button>
+        <div class="panel-tools">
+          <div class="segmented" role="group" aria-label="Filter records">
+            <button type="button" class="seg active" data-filter="all">All</button>
+            <button type="button" class="seg" data-filter="open">Open</button>
+            <button type="button" class="seg" data-filter="overdue">Overdue</button>
+            <button type="button" class="seg" data-filter="changed">Changed</button>
+          </div>
+          <input id="record-search" type="search" placeholder="Search ID, customer, owner" aria-label="Search records" />
         </div>
-        <div class="table-wrap"><table id="records-table"></table></div>
+        <div class="table-wrap">
+          <table id="records-table" class="data-table"></table>
+        </div>
+        <div class="panel-footer">
+          <span class="muted">In-memory data. A server restart restores the CSV.</span>
+          <button id="reset-btn" class="btn btn-link" type="button">Reset data</button>
+        </div>
       </div>
-      <div id="tab-audit" class="tab-body hidden">
-        <div class="table-wrap"><table id="audit-table"></table></div>
+
+      <div id="tab-detail" class="tab-body hidden">
+        <div id="record-detail" class="record-detail">
+          <p class="muted">Select a record to see its details.</p>
+        </div>
+      </div>
+
+      <div id="tab-approvals" class="tab-body hidden">
+        <div class="table-wrap">
+          <table id="audit-table" class="data-table"></table>
+        </div>
       </div>
     </aside>
   </main>
