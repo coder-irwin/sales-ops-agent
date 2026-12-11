@@ -2,8 +2,8 @@
 
 ## Tools used
 
-Python 3.12, FastAPI, the Anthropic and Google Gen AI Python SDKs, and pytest. The frontend is plain HTML and
-JavaScript with no build step. Playwright drove the browser for the end-to-end run and the
+Python 3.12, FastAPI, the Anthropic and Google Gen AI Python SDKs, and pytest. The frontend is
+plain HTML and JavaScript with no build step. Playwright drove the browser for the end-to-end run and the
 recording. AI coding assistance (Claude Code) was used during development, as permitted in the
 brief. I checked the design, the calculations and the behaviour as described below.
 
@@ -59,7 +59,8 @@ Storage is in memory, as the brief allows. A restart restores the CSV.
 - A missing, zero or conflicting target gives "cannot calculate" with the reason, never a guess.
 - Won records outside the period, Won records without an owner, and records with invalid values
   are excluded from totals and listed.
-- If a name could match more than one customer, the agent asks which one is meant.
+- If a name could match more than one customer, the demo agent asks which one is meant; in
+  testing, the live model covered each matching customer separately.
 - The playbook has no guidance for closed deals. For a Won record the agent says so instead of
   making up a next step.
 
@@ -73,8 +74,9 @@ Storage is in memory, as the brief allows. A restart restores the CSV.
 2. Edge cases that aren't in the supplied data (duplicates, invalid dates, conflicting targets,
    unassigned wins, lower-case stages) are tested against small generated CSVs.
 3. The approval flow is tested through the HTTP API, including the failure paths.
-4. The Claude integration is tested with a fake client that returns scripted responses. This
-   checks the request format, the tool loop, error and refusal handling, and the citation checks.
+4. Both model integrations are tested with fake clients that return scripted responses. These
+   check the request format, the tool loop, error, refusal and rate-limit handling, and the
+   answer checks.
 5. `scripts/eval.py` checks facts end to end, and treats any answer-check warning as a failure.
    It passes 6/6 in demo mode. Against live Gemini (`gemini-3.5-flash`) most runs pass 6/6; in
    one run the value check flagged an amount the model had attached to the wrong record (650,000

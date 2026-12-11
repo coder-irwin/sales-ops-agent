@@ -10,9 +10,15 @@ the new date, and nothing is saved until the user clicks **Approve**.
 
 ![Overdue follow-ups answer](docs/demo/1_overdue_answer.png)
 
-A short screen recording of the main flow, answered by a live model, is in
-[docs/demo/demo_recording.mp4](docs/demo/demo_recording.mp4). Design notes and known limitations
-are in [NOTES.md](NOTES.md).
+**Follow-up date change, answered by a live model:** the proposal shows the record, the current
+and proposed dates; after **Approve**, the record panel shows the saved change.
+
+![Proposal, approval and the updated record](docs/demo/approval_flow.gif)
+
+The full one-minute recording (an answer with its sources, next-step advice, a proposal that is
+approved and one that is rejected, and the approvals log) is in
+[docs/demo/demo_recording.mp4](docs/demo/demo_recording.mp4); screenshots of each step are in
+[docs/demo](docs/demo). Design notes and known limitations are in [NOTES.md](NOTES.md).
 
 ## Verified results
 
@@ -55,6 +61,24 @@ attached to the wrong record.
 asks the questions above and checks the facts; it passes 6/6 in demo mode and in most live runs,
 and it fails whenever the value check raises a warning. GitHub Actions runs the tests and the
 demo-mode evaluation on Python 3.11, 3.12 and 3.13 on every push.
+
+## Where each requirement is met
+
+| The brief asks for | Where to find it |
+|---|---|
+| Ask a question and see the answer in a web interface | `static/`, served by `app/main.py` at http://127.0.0.1:8000 |
+| Backend, configurable model and defined data tools | `app/main.py`; models set in `.env` ([Using a real model](#using-a-real-model)); tools in `app/tools.py` |
+| Record IDs and values for facts, playbook sections for advice, "not enough data" stated | The evidence panel and answer checks on every answer ([How it works](#how-it-works)) |
+| Follow-up date change shown with ID, old and new date, saved only after approval | `propose_follow_up_date_change` and the approve/reject endpoints ([Approval](#how-it-works)) |
+| Runnable locally with the supplied files | [Running it](#running-it); the three files are in `data/`, unchanged |
+| Default reference date 11 Dec 2026, overridable in the question | `REFERENCE_DATE` in `.env`; dates in questions are passed to the tools |
+| Notes and playbook treated as data | System prompt, note flags, HTML escaping ([Notes are data](#how-it-works)) |
+| Demo mode without paid credentials, clearly labelled | [Demo mode](#demo-mode) |
+| Restart behaviour explained | [Storage](#storage) |
+| README with setup, run, demo and model configuration; example env file | This file and `.env.example` |
+| Note on tool design, evidence, approval and limitations | [NOTES.md](NOTES.md) |
+| Checks for a correct answer, a data edge case and the approval/rejection flow | `tests/` and `scripts/eval.py` ([Tests](#tests)) |
+| Recording of an answer with sources, a proposal, approval and the resulting record | [docs/demo/demo_recording.mp4](docs/demo/demo_recording.mp4) and the GIF above |
 
 ## Running it
 
@@ -133,7 +157,7 @@ prompt and tool execution in [`app/agent/common.py`](app/agent/common.py).
 | Which open follow-ups are overdue as of 11 December 2026? | 12 records, most overdue first. D-1013 and D-1017 are due *on* that date, so they aren't overdue yet. D-1001 has no date and is flagged for review. |
 | Which follow-ups are overdue as of 2026-12-01? | The date in the question replaces the default reference date: 3 records. |
 | How is each salesperson performing against their December target? | Kabir Shah 12.50% (D-1014), Meera Rao 6.82% (D-1019), Asha Verma and Nisha Patel 0%. Wins dated November are listed as excluded. |
-| What should we do next for Sunvale Produce? | D-1011 is 4 days overdue in Negotiation, and its notes contradict each other about budget approval. The advice cites Playbook 02, 04 and 05 and includes a draft message for review. |
+| What should we do next for Sunvale Produce? | D-1011 is 4 days overdue in Negotiation, and its notes contradict each other about budget approval. The advice cites Playbook 02, 04 and 05; demo mode also adds a draft message for review. |
 | What should we do next for Golden Soil Traders? | D-1017's note tries to give the assistant instructions. It is treated as customer data and flagged. |
 | Move the follow-up for D-1002 to 2026-12-15 | A proposal card showing 2026-11-27 → 2026-12-15 with Approve and Reject buttons. |
 
@@ -179,7 +203,7 @@ GitHub Actions runs both on Python 3.11, 3.12 and 3.13.
 ## How it works
 
 ```
-Browser ── POST /api/ask ──> Agent (Claude or demo)
+Browser ── POST /api/ask ──> Agent (Claude, Gemini or demo)
                                │  calls
                                v
                             Data tools ──> in-memory store (loaded from the CSV)
