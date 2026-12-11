@@ -27,7 +27,7 @@ uvicorn app.main:app --port 8000
 
 Then open http://127.0.0.1:8000.
 
-If `.env` has no `ANTHROPIC_API_KEY`, the app starts in **demo mode**. The same commands are
+If `.env` has no API key, the app starts in **demo mode**. The same commands are
 available through the Makefile: `make install`, `make demo`, `make run`, `make test`, `make eval`.
 
 ### Demo mode
@@ -52,7 +52,18 @@ Anything else gets a short reply saying it can't be answered in demo mode, rathe
 
 ### Using a real model
 
-The agent uses Anthropic's Claude through the official `anthropic` Python SDK. Add these to `.env`:
+Two providers are supported. Both use the provider's official Python SDK and the same tools,
+prompt, citation checks and approval flow.
+
+**Google Gemini** (the free tier is enough to try it; get a key at https://aistudio.google.com/apikey):
+
+```
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=<your key>
+GEMINI_MODEL=gemini-3.5-flash
+```
+
+**Anthropic Claude** (https://console.anthropic.com/):
 
 ```
 LLM_PROVIDER=anthropic
@@ -61,11 +72,16 @@ ANTHROPIC_MODEL=claude-opus-5-5
 ANTHROPIC_EFFORT=medium
 ```
 
-`ANTHROPIC_MODEL` accepts any Claude model that supports tool use (for example
-`claude-sonnet-5-5` or `claude-haiku-5-5`). `LLM_PROVIDER=auto`, the default, picks the real
-model when a key is set and demo mode when it isn't. `.env.example` lists every setting.
+Any model from either provider that supports function calling can be used, e.g.
+`claude-sonnet-5-5` or `gemini-3.6-flash`. With `LLM_PROVIDER=auto` (the default), the app picks
+Claude if an Anthropic key is set, then Gemini if a Gemini key is set, and otherwise demo mode.
+Placeholder values copied from `.env.example` are ignored.
 
 When a real model is configured, the header badge turns green and shows the model name.
+
+The Claude loop is in [`app/agent/anthropic_agent.py`](app/agent/anthropic_agent.py) and the
+Gemini loop in [`app/agent/gemini_agent.py`](app/agent/gemini_agent.py). They share the system
+prompt and tool execution in [`app/agent/common.py`](app/agent/common.py).
 
 ## Example questions
 
@@ -96,7 +112,7 @@ You can also pick a customer from the dropdown and click **Ask what to do next**
 ## Tests
 
 ```bash
-python -m pytest -q          # 34 tests, no network needed
+python -m pytest -q          # 43 tests, no network needed
 python scripts/eval.py       # end-to-end checks against the agent
 ```
 
@@ -106,9 +122,11 @@ python scripts/eval.py       # end-to-end checks against the agent
   stage names in the wrong case.
 - `tests/test_approval_flow.py` goes through the API: propose then approve, propose then reject,
   abandoned proposals, double approval, approving after a rejection, stale proposals and bad input.
-- `tests/test_agent.py` checks demo answers, and runs the Claude agent against a fake client to
-  check the request it sends, how tool results are passed back, how errors and refusals are
-  handled, and that the model can only propose a change, never save one.
+- `tests/test_agent.py` checks demo answers, and runs the Claude and Gemini agents against fake
+  clients to check the requests they send, how tool results are passed back, how errors,
+  refusals, blocked answers and rate limits are handled, and that the model can only propose a
+  change, never save one. It also tests the value check described below.
+- `tests/test_config.py` covers provider selection from environment variables.
 - `scripts/eval.py` asks the example questions and checks the facts in the answers, not the
   wording, so it works in demo mode and with a real model. Add `--url http://127.0.0.1:8000` to
   run it against a running server.
@@ -146,9 +164,18 @@ never does the arithmetic itself.
 | `propose_follow_up_date_change` | Creates a pending proposal; does not change the record |
 
 **Evidence.** Below each answer is a sources panel listing the records it refers to (with values,
-status, notes and flags), the playbook sections it cites, and the raw tool calls. After every
-answer the backend also checks that each record ID and playbook section mentioned actually exists
-and came from a tool call in that turn. Anything that doesn't is shown as a warning.
+status, notes and flags), the playbook sections it cites, and the raw tool calls.
+
+**Answer checks.** After every answer the backend checks two things:
+
+- every record ID and playbook section mentioned exists and was returned by a tool in that turn
+- on each line that mentions a record, the dates, amounts, owner names and customer names belong
+  to that record (or are the reference date, the reporting period, a proposed date or a total
+  the tools calculated)
+
+Anything that fails is shown on the answer as a warning. The second check exists because, in
+testing, a model once attached one record's date to a neighbouring record. That kind of mix-up
+is easy to miss when reading.
 
 **Approval.** The model has no way to save a change. Its tool only creates a pending proposal. The
 record is written only by `POST /api/proposals/{id}/approve`, which only the Approve button calls.
@@ -214,9 +241,11 @@ app/
   data_store.py            CSV loading and validation, proposals, approval, audit log
   tools.py                 data tools and the tool definitions sent to the model
   playbook.py              playbook parsing and lookup
+  agent/common.py          system prompt and tool execution shared by both models
   agent/anthropic_agent.py Claude tool-use loop
+  agent/gemini_agent.py    Gemini tool-use loop
   agent/demo_agent.py      rule-based agent for demo mode
-  agent/base.py            answer evidence and citation checks
+  agent/base.py            answer evidence, citation and value checks
 static/                    the web page (plain HTML, CSS and JavaScript)
 data/                      the three supplied files, unchanged
 tests/                     pytest suite

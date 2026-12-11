@@ -132,6 +132,7 @@ def main() -> int:
     ap.add_argument("--url", help="base URL of a running server (default: in-process)")
     args = ap.parse_args()
     api = Remote(args.url) if args.url else InProcess()
+    api.post("/api/reset")  # always start from the supplied CSV, whatever state the server is in
     _, health = api.get("/api/health")
     print(f"Mode: {health['mode']}  model: {health['model']}  reference date: {health['reference_date']}\n")
 

@@ -32,19 +32,25 @@ class ProposalRequest(BaseModel):
     reason: str = ""
 
 
+def _build_agent(settings: Settings, store: SalesStore, playbook: Playbook) -> Any:
+    if settings.provider == "anthropic":
+        return AnthropicAgent(settings, store, playbook)
+    if settings.provider == "gemini":
+        from .agent.gemini_agent import GeminiAgent
+
+        return GeminiAgent(settings, store, playbook)
+    return DemoAgent(settings, store, playbook)
+
+
 def create_app(settings: Settings | None = None, agent: Any | None = None) -> FastAPI:
     settings = settings or load_settings()
     store = SalesStore(settings.records_path)
     playbook = Playbook(settings.playbook_path)
     if agent is None:
-        agent = (AnthropicAgent(settings, store, playbook) if settings.provider == "anthropic"
-                 else DemoAgent(settings, store, playbook))
+        agent = _build_agent(settings, store, playbook)
 
     app = FastAPI(title="Sales Operations AI Agent")
     app.state.settings, app.state.store, app.state.playbook, app.state.agent = settings, store, playbook, agent
-
-    def _model_name() -> str:
-        return settings.anthropic_model if settings.provider == "anthropic" else DemoAgent.model_name
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
@@ -52,7 +58,7 @@ def create_app(settings: Settings | None = None, agent: Any | None = None) -> Fa
             "status": "ok",
             "mode": settings.provider,
             "simulated": settings.provider == "demo",
-            "model": _model_name(),
+            "model": agent.model_name,
             "reference_date": settings.reference_date.isoformat(),
             "record_count": len(store.records),
             "load_issues": store.load_issues,

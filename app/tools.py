@@ -220,27 +220,36 @@ def get_target_progress(store: SalesStore, ref: date, month: str = "2026-12",
                 o["targets"].setdefault(t, []).append(r["record_id"])
 
     wins: dict[str, list[dict[str, Any]]] = {oid: [] for oid in owners}
-    excluded: list[dict[str, str]] = []
+    excluded: list[dict[str, Any]] = []
+
+    def exclude(r: dict[str, str], reason: str) -> None:
+        excluded.append({
+            "record_id": r["record_id"],
+            "customer_name": r["customer_name"],
+            "owner_name": r["owner_name"] or None,
+            "deal_value_inr": parse_int(r["deal_value_inr"])[0],
+            "last_interaction_date": r["last_interaction_date"] or None,
+            "reason": reason,
+        })
+
     for r in rows:
         if r["deal_stage"] != "Won":
             continue
-        rid = r["record_id"]
         if not r["owner_id"]:
-            excluded.append({"record_id": rid, "reason": "Won but unassigned; cannot be attributed to an owner"})
+            exclude(r, "Won but unassigned; cannot be attributed to an owner")
             continue
         d, dp = parse_date(r["last_interaction_date"])
         if d is None:
-            excluded.append({"record_id": rid, "reason": f"last_interaction_date is {dp}; cannot place in month"})
+            exclude(r, f"last_interaction_date is {dp}; cannot place in month")
             continue
         if not (start <= d <= end):
-            excluded.append({"record_id": rid, "reason": f"last_interaction_date {d.isoformat()} is outside "
-                                                         f"{start.isoformat()}..{end.isoformat()}"})
+            exclude(r, f"last_interaction_date {d.isoformat()} is outside {start.isoformat()}..{end.isoformat()}")
             continue
         v, vp = parse_int(r["deal_value_inr"])
         if v is None:
-            excluded.append({"record_id": rid, "reason": f"deal_value_inr is {vp}; excluded from total"})
+            exclude(r, f"deal_value_inr is {vp}; excluded from total")
             continue
-        wins[r["owner_id"]].append({"record_id": rid, "customer_name": r["customer_name"],
+        wins[r["owner_id"]].append({"record_id": r["record_id"], "customer_name": r["customer_name"],
                                     "deal_value_inr": v, "last_interaction_date": d.isoformat(),
                                     "note_flags": note_flags(r)})
 

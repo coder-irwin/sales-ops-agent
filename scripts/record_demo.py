@@ -37,7 +37,7 @@ def main() -> None:
         def ask_and_wait(trigger, n):
             trigger()
             page.wait_for_function(
-                f"document.querySelectorAll('.msg-bot .card:not(.thinking)').length >= {n}")
+                f"document.querySelectorAll('.msg-bot .card:not(.thinking)').length >= {n}", timeout=180_000)
             page.wait_for_timeout(900)
 
         page.screenshot(path=str(out / "0_start.png"))

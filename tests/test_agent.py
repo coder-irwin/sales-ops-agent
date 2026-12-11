@@ -148,3 +148,98 @@ def test_section_citations_are_parsed_from_lists():
 
     assert cited_sections("Follow Playbook 02 and 05, then Section 7.") == ["02", "05", "07"]
     assert cited_sections("Playbook 2026 notes") == []
+
+
+# Gemini agent, with a fake google-genai client
+
+def _gemini_response(*parts, finish="STOP"):
+    content = NS(role="model", parts=list(parts))
+    return NS(candidates=[NS(content=content, finish_reason=NS(name=finish))], prompt_feedback=None)
+
+
+def _gemini_call(name, args, id_="call_1"):
+    return NS(function_call=NS(name=name, args=args, id=id_), text=None, thought=False)
+
+
+def _gemini_text(text, thought=False):
+    return NS(function_call=None, text=text, thought=thought)
+
+
+class FakeGeminiModels:
+    def __init__(self, responses):
+        self.responses, self.calls = list(responses), []
+
+    def generate_content(self, *, model, contents, config):
+        self.calls.append({"model": model, "contents": list(contents), "config": config})
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+def _gemini_agent(settings, store, playbook, responses):
+    from app.agent.gemini_agent import GeminiAgent
+
+    client = NS(models=FakeGeminiModels(responses))
+    cfg = replace(settings, provider="gemini", gemini_model="gemini-3.5-flash")
+    return GeminiAgent(cfg, store, playbook, client=client), client.models
+
+
+def test_gemini_agent_runs_tool_loop(settings, store, playbook):
+    agent, models = _gemini_agent(settings, store, playbook, [
+        _gemini_response(_gemini_call("list_overdue_follow_ups", {"reference_date": "2026-12-11"})),
+        _gemini_response(_gemini_text("thinking...", thought=True),
+                         _gemini_text("12 are overdue; D-1002 is 14 days overdue (Playbook 02).")),
+    ])
+    res = agent.ask("Which follow-ups are overdue?")
+
+    first, second = models.calls
+    assert first["model"] == "gemini-3.5-flash"
+    assert first["config"].automatic_function_calling.disable is True
+    assert "2026-12-11 (Friday)" in first["config"].system_instruction
+    names = {d.name for d in first["config"].tools[0].function_declarations}
+    assert {"list_overdue_follow_ups", "propose_follow_up_date_change"} <= names
+    reply = second["contents"][-1].parts[0].function_response
+    assert reply.name == "list_overdue_follow_ups" and reply.id == "call_1"
+    assert reply.response["result"]["overdue_count"] == 12
+
+    assert res.mode == "gemini" and not res.simulated
+    assert res.answer.startswith("12 are overdue")  # thought text is not part of the answer
+    assert res.warnings == []
+
+
+def test_gemini_agent_reports_tool_errors_and_blocked_answers(settings, store, playbook):
+    agent, models = _gemini_agent(settings, store, playbook, [
+        _gemini_response(_gemini_call("list_overdue_follow_ups", {"reference_date": "2026-02-30"})),
+        NS(candidates=[], prompt_feedback=NS(block_reason=NS(name="SAFETY"))),
+    ])
+    res = agent.ask("overdue?")
+    assert res.tool_calls[0].is_error
+    assert "error" in models.calls[1]["contents"][-1].parts[0].function_response.response
+    assert any("SAFETY" in w for w in res.warnings)
+
+
+def test_gemini_agent_retries_rate_limits(settings, store, playbook, monkeypatch):
+    import app.agent.gemini_agent as module
+
+    monkeypatch.setattr(module.time, "sleep", lambda s: None)
+    rate_limited = Exception("429 RESOURCE_EXHAUSTED")
+    rate_limited.code = 429
+    agent, models = _gemini_agent(settings, store, playbook, [rate_limited, _gemini_response(_gemini_text("Hello."))])
+    assert agent.ask("hi").answer == "Hello."
+    assert len(models.calls) == 2
+
+
+def test_value_check_catches_mixed_up_details(store):
+    from datetime import date
+
+    from app.agent.base import check_values
+
+    answer = ("* D-1003 (Meera Rao, last interaction 2026-11-23)\n"
+              "| D-1002 | Northfield Agri Traders | Nisha Patel | 2026-11-27 | INR 310,000 |\n"
+              "* D-1014 (Cedar Grove Farms, Kabir Shah, INR 125,000, 2026-12-03)")
+    problems = check_values(answer, store, [], date(2026, 12, 11))
+    assert any("2026-11-23" in p for p in problems)
+    assert any("310,000" in p for p in problems)
+    assert any("Nisha Patel" in p for p in problems)
+    assert not any("D-1014" in p for p in problems)  # a correct line raises nothing

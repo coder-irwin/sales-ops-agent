@@ -45,6 +45,7 @@ function inline(text) {
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[\s(])_([^_]+)_(?=[\s).,;:]|$)/g, "$1<em>$2</em>")
+    .replace(/\b(\d{4}-\d{2}-\d{2})\b/g, '<span class="nw">$1</span>')
     .replace(/\b(D-\d{4})\b/g, (m) => ridLink(m))
     .replace(/(Playbook\s*0?[1-8](?:\s*(?:,|and)\s*0?[1-8])*)\b/g, '<span class="pb">$1</span>');
 }
@@ -70,6 +71,11 @@ function renderMarkdown(source) {
         i++;
       }
       html += "</tbody></table>";
+      continue;
+    }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      html += "<hr>";
+      i++;
       continue;
     }
     if (/^#{1,4}\s/.test(line)) {
