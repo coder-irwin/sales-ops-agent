@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sales Operations AI Agent</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Sales Operations AI Agent</h1>
+      <div class="sub">Answers backed by <code>sales_records.csv</code> and the sales playbook</div>
+    </div>
+    <div class="status">
+      <span id="mode-badge" class="badge">…</span>
+      <span class="meta">Reference date <strong id="ref-date">…</strong></span>
+      <span class="meta" id="model-name"></span>
+    </div>
+  </header>
+
+  <div id="demo-banner" class="demo-banner hidden">
+    Demo mode: model behaviour is <strong>simulated</strong> by fixed rules (no LLM call, no credentials).
+    Figures, record IDs and approvals use the real data tools and backend.
+  </div>
+
+  <main>
+    <section class="chat">
+      <div class="examples">
+        <span class="label">Try:</span>
+        <button class="chip" data-q="Which open follow-ups are overdue as of 11 December 2026?">Overdue follow-ups</button>
+        <button class="chip" data-q="How is each salesperson performing against their December target?">December target progress</button>
+        <button class="chip" data-q="Move the follow-up for D-1002 to 2026-12-15">Change a follow-up date</button>
+        <span class="customer-pick">
+          <select id="customer-select" aria-label="Select customer"><option value="">Select a customer…</option></select>
+          <button id="next-step-btn" class="chip">What next?</button>
+        </span>
+      </div>
+
+      <div id="messages" class="messages" aria-live="polite"></div>
+
+      <form id="ask-form" class="ask">
+        <textarea id="question" rows="2" placeholder="Ask about the sales records, e.g. 'Which follow-ups are overdue as of 2026-12-05?'" required></textarea>
+        <button type="submit" id="ask-btn">Ask</button>
+      </form>
+    </section>
+
+    <aside class="side">
+      <div class="tabs">
+        <button class="tab active" data-tab="records">Records</button>
+        <button class="tab" data-tab="audit">Approvals log</button>
+      </div>
+      <div id="tab-records" class="tab-body">
+        <div class="side-actions">
+          <span class="hint">Live view of the in-memory data. Changed rows are highlighted.</span>
+          <button id="reset-btn" class="link" title="Reload the CSV and discard approved changes">Reset data</button>
+        </div>
+        <div class="table-wrap"><table id="records-table"></table></div>
+      </div>
+      <div id="tab-audit" class="tab-body hidden">
+        <div class="table-wrap"><table id="audit-table"></table></div>
+      </div>
+    </aside>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

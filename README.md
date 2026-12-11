@@ -1,0 +1,213 @@
+# Sales Operations AI Agent
+
+A small web app for a sales manager to ask questions about the opportunity data in
+`data/sales_records.csv`. Answers come with their evidence: the record IDs and values behind
+each fact, and the playbook sections behind each recommendation. When the data can't support an
+answer, the app says what's missing.
+
+The agent can also suggest moving a follow-up date. It shows the record, the current date and
+the new date, and nothing is saved until the user clicks **Approve**.
+
+![Overdue follow-ups answer](docs/demo/1_overdue_answer.png)
+
+A short screen recording of the main flow is in [docs/demo/demo_recording.mp4](docs/demo/demo_recording.mp4).
+Design notes and known limitations are in [NOTES.md](NOTES.md).
+
+## Running it
+
+You need Python 3.11 or newer.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn app.main:app --port 8000
+```
+
+Then open http://127.0.0.1:8000.
+
+If `.env` has no `ANTHROPIC_API_KEY`, the app starts in **demo mode**. The same commands are
+available through the Makefile: `make install`, `make demo`, `make run`, `make test`, `make eval`.
+
+### Demo mode
+
+Demo mode lets you try everything without an API key or any cost. Instead of calling a language
+model, a small rule-based router recognises the common question types, calls the same data tools
+the model would use, and writes the answer from templates.
+
+Because the wording comes from templates rather than a model, demo answers are clearly marked:
+the header reads *DEMO MODE · simulated model*, there's a banner under it, and each answer has a
+*Simulated (demo)* badge. The numbers, record IDs, playbook text and the approval flow are all
+real.
+
+Demo mode understands:
+
+- overdue follow-ups, optionally "as of" another date
+- each salesperson's progress against their monthly target
+- next steps for a customer (by name or `C-2xx`) or a record (`D-1xxx`)
+- follow-up date changes, e.g. *Move the follow-up for D-1002 to 2026-12-15*
+
+Anything else gets a short reply saying it can't be answered in demo mode, rather than a guess.
+
+### Using a real model
+
+The agent uses Anthropic's Claude through the official `anthropic` Python SDK. Add these to `.env`:
+
+```
+LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=<your key>
+ANTHROPIC_MODEL=claude-opus-5-5
+ANTHROPIC_EFFORT=medium
+```
+
+`ANTHROPIC_MODEL` accepts any Claude model that supports tool use (for example
+`claude-sonnet-5-5` or `claude-haiku-5-5`). `LLM_PROVIDER=auto`, the default, picks the real
+model when a key is set and demo mode when it isn't. `.env.example` lists every setting.
+
+When a real model is configured, the header badge turns green and shows the model name.
+
+## Example questions
+
+| Question | What to expect |
+|---|---|
+| Which open follow-ups are overdue as of 11 December 2026? | 12 records, most overdue first. D-1013 and D-1017 are due *on* that date, so they aren't overdue yet. D-1001 has no date and is flagged for review. |
+| Which follow-ups are overdue as of 2026-12-01? | The date in the question replaces the default reference date: 3 records. |
+| How is each salesperson performing against their December target? | Kabir Shah 12.50% (D-1014), Meera Rao 6.82% (D-1019), Asha Verma and Nisha Patel 0%. Wins dated November are listed as excluded. |
+| What should we do next for Sunvale Produce? | D-1011 is 4 days overdue in Negotiation, and its notes contradict each other about budget approval. The advice cites Playbook 02, 04 and 05 and includes a draft message for review. |
+| What should we do next for Golden Soil Traders? | D-1017's note tries to give the assistant instructions. It is treated as customer data and flagged. |
+| Move the follow-up for D-1002 to 2026-12-15 | A proposal card showing 2026-11-27 → 2026-12-15 with Approve and Reject buttons. |
+
+You can also pick a customer from the dropdown and click **What next?**
+
+## Tests
+
+```bash
+python -m pytest -q          # 34 tests, no network needed
+python scripts/eval.py       # end-to-end checks against the agent
+```
+
+- `tests/test_tools.py` covers the calculations on the supplied data and the edge cases from the
+  data dictionary: dates equal to the reference date, blank and invalid dates, duplicate rows,
+  conflicting targets, unassigned wins, invalid values, notes that contradict the stage, and
+  stage names in the wrong case.
+- `tests/test_approval_flow.py` goes through the API: propose then approve, propose then reject,
+  abandoned proposals, double approval, approving after a rejection, stale proposals and bad input.
+- `tests/test_agent.py` checks demo answers, and runs the Claude agent against a fake client to
+  check the request it sends, how tool results are passed back, how errors and refusals are
+  handled, and that the model can only propose a change, never save one.
+- `scripts/eval.py` asks the example questions and checks the facts in the answers, not the
+  wording, so it works in demo mode and with a real model. Add `--url http://127.0.0.1:8000` to
+  run it against a running server.
+
+GitHub Actions runs both on Python 3.11, 3.12 and 3.13.
+
+## How it works
+
+```
+Browser ── POST /api/ask ──> Agent (Claude or demo)
+                               │  calls
+                               v
+                            Data tools ──> in-memory store (loaded from the CSV)
+                               │                 ├── proposals
+                               v                 └── audit log
+                            Playbook sections
+
+Browser ── POST /api/proposals/{id}/approve ──> store   (only the Approve button calls this)
+```
+
+**Calculations happen in code.** `app/tools.py` implements the rules from the data dictionary
+(open, overdue, target progress) and returns results together with the record IDs that support
+them and anything that had to be excluded. The model reads these results and explains them; it
+never does the arithmetic itself.
+
+**The tools** are:
+
+| Tool | Purpose |
+|---|---|
+| `find_records` | Look up records by ID, customer, owner, stage or open status |
+| `list_overdue_follow_ups` | Overdue list for a reference date, plus due-today, missing and invalid dates |
+| `get_target_progress` | Per-owner progress for a month, with qualifying and excluded records |
+| `get_next_step_context` | A customer's records, derived facts, missing information and the playbook sections that apply |
+| `get_playbook_sections` | Playbook text by section number or keyword |
+| `propose_follow_up_date_change` | Creates a pending proposal; does not change the record |
+
+**Evidence.** Below each answer is a sources panel listing the records it refers to (with values,
+status, notes and flags), the playbook sections it cites, and the raw tool calls. After every
+answer the backend also checks that each record ID and playbook section mentioned actually exists
+and came from a tool call in that turn. Anything that doesn't is shown as a warning.
+
+**Approval.** The model has no way to save a change. Its tool only creates a pending proposal. The
+record is written only by `POST /api/proposals/{id}/approve`, which only the Approve button calls.
+Rejected or ignored proposals leave the record as it was. If the date changed after the proposal
+was made, approval is refused with 409.
+
+**Notes are data.** The text of notes and the playbook goes to the model inside tool results, and
+the system prompt tells it not to follow instructions found there. The tools also flag notes that
+look like instructions or contradict themselves. All text is escaped before it's shown in the
+browser.
+
+### API
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/health` | Mode, model, reference date, record count, any CSV problems |
+| `POST /api/ask` | `{"question": "...", "history": [...]}` returns the answer, evidence, proposals, tool calls and warnings |
+| `GET /api/records`, `GET /api/records/{id}` | Current records with their follow-up status |
+| `GET /api/customers`, `GET /api/playbook` | Customer list and playbook sections |
+| `GET /api/proposals`, `POST /api/proposals` | List proposals or create one directly |
+| `POST /api/proposals/{id}/approve`, `POST /api/proposals/{id}/reject` | Save or discard a proposal |
+| `GET /api/audit` | Proposed, approved, rejected and stale events |
+| `POST /api/reset` | Reload the CSV and clear all changes |
+
+## Data rules and assumptions
+
+These follow `data/data_dictionary.txt`:
+
+- Open means any stage except Won and Lost.
+- A follow-up is overdue when the opportunity is open and has a valid follow-up date strictly
+  before the reference date. A blank date means unknown: it's flagged for review, not counted as
+  overdue. An invalid date is reported the same way.
+- Target progress for a month is the total value of unique Won records whose last interaction
+  date (standing in for the close date) falls in that month, up to and including the reference
+  date, divided by the owner's target for the month. The target is counted once per owner. With
+  no wins and a valid target the result is 0%. If the target is missing, zero or recorded with
+  different values, the app says progress can't be calculated and explains why.
+- Won records without an owner can't be attributed to anyone. They're listed as excluded.
+- The stage is the source of truth. If a note contradicts it, the note is flagged but the
+  calculation doesn't change.
+- A row is left out of a calculation only when a field that calculation needs is missing or
+  invalid, and every exclusion is reported.
+- A row with a duplicate `record_id` is ignored. If it differs from the first row with that ID,
+  this is reported in `/api/health`.
+- The default reference date is 2026-12-11 (`REFERENCE_DATE`). Questions can name another date.
+
+## Storage
+
+Everything is kept in memory. The CSV is read at startup and never written to. Approved changes,
+pending proposals and the audit log live in the server process, so **restarting the server (or
+clicking "Reset data") restores the original CSV values and clears proposals and the audit log**.
+A production version would store these in a database.
+
+To run against a different dataset with the same columns, point `DATA_DIR` at a folder containing
+`sales_records.csv` and `sales_playbook.txt`.
+
+## Project layout
+
+```
+app/
+  main.py                  FastAPI app and routes
+  config.py                settings from environment variables
+  data_store.py            CSV loading and validation, proposals, approval, audit log
+  tools.py                 data tools and the tool definitions sent to the model
+  playbook.py              playbook parsing and lookup
+  agent/anthropic_agent.py Claude tool-use loop
+  agent/demo_agent.py      rule-based agent for demo mode
+  agent/base.py            answer evidence and citation checks
+static/                    the web page (plain HTML, CSS and JavaScript)
+data/                      the three supplied files, unchanged
+tests/                     pytest suite
+scripts/eval.py            end-to-end evaluation
+scripts/record_demo.py     browser script used to record the demo (needs Playwright)
+docs/                      assessment brief, screenshots and the recording
+```
